@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Funil de Conquista Salvador Norte</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- SDK oficial do Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            brand: {
+              DEFAULT: '#EC0000',
+              dark: '#CC0000',
+              light: '#FFF1F1',
+            },
+            surface: '#F5F6F8',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #F5F6F8;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #111827;
+      overflow: hidden;
+    }
+    .kanban-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0.625rem;
+      height: 100%;
+      min-height: 0;
+    }
+    .kanban-grid-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    @media (max-width: 1023px) {
+      html, body { overflow: auto; height: auto; }
+      .app-shell { height: auto !important; }
+      .kanban-grid, .kanban-grid-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        height: auto;
+      }
+      .kanban-col-body { max-height: 420px; }
+    }
+    @media (max-width: 639px) {
+      .kanban-grid, .kanban-grid-4 {
+        grid-template-columns: 1fr;
+      }
+    }
+    .kanban-col-body::-webkit-scrollbar { width: 5px; }
+    .kanban-col-body::-webkit-scrollbar-track { background: transparent; }
+    .kanban-col-body::-webkit-scrollbar-thumb {
+      background: #D1D5DB;
+      border-radius: 9999px;
+    }
+    .kanban-col-body::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
+    .kanban-card {
+      transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+      cursor: grab;
+    }
+    .kanban-card:active { cursor: grabbing; }
+    .kanban-card.dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+      border-color: #EC0000;
+    }
+    .kanban-col-body.drag-over {
+      background-color: #FFF1F1;
+      outline: 2px dashed #EC0000;
+      outline-offset: -3px;
+      border-radius: 0.5rem;
+    }
+    .tooltip-trigger { position: relative; }
+    .tooltip-trigger:hover .tooltip-box {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+    .tooltip-box {
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(4px);
+      transition: all 0.15s ease;
+      pointer-events: none;
+      z-index: 40;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell h-screen flex flex-col overflow-hidden">
+    <!-- Cabeçalho Superior -->
+    <header class="bg-white border-b border-gray-200 px-4 py-2.5 shrink-0 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-lg bg-brand flex items-center justify-center shrink-0 shadow-sm">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 4h18l-7 8v6l-4 2v-8L3 4z" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h1 id="mainTitle" class="text-base font-bold text-gray-900 leading-tight tracking-tight truncate">
+              Funil de Conquista Salvador Norte
+            </h1>
+          </div>
+        </div>
+
+        <!-- Seletor de Funil -->
+        <div class="flex items-center bg-gray-100 p-1 rounded-lg border border-gray-200 shrink-0" role="tablist" aria-label="Alternar funil">
+          <button id="tabConquista" type="button" role="tab" aria-selected="true"
+            class="px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer bg-white text-brand shadow-sm">
+            Conquista
+          </button>
+          <button id="tabRetencao" type="button" role="tab" aria-selected="false"
+            class="px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer text-gray-600 hover:text-gray-900">
+            Queda de Faturamento
+          </button>
+        </div>
+
+        <!-- Ações -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnSupabaseConfig" type="button" title="Configurar conexão com o Supabase"
+            class="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer">
+            <span id="dbStatusDot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+            <span id="dbStatusText">Local</span>
+          </button>
+          <button id="btnExportCSV" title="Exportar planilha CSV"
+            class="inline-flex items-center gap-1 text-[11px] font-medium text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer">
+            Exportar CSV
+          </button>
+          <button id="btnExportJSON" title="Exportar backup JSON"
+            class="inline-flex items-center gap-1 text-[11px] font-medium text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer">
+            Exportar JSON
+          </button>
+          <button id="btnNewClient"
+            class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-brand hover:bg-brand-dark px-3 py-1.5 rounded-lg shadow-sm transition cursor-pointer">
+            + Novo Cliente
+          </button>
+        </div>
+      </div>
+
+      <!-- KPIs + Filtros -->
+      <div class="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 bg-surface border border-gray-200 rounded-lg px-2.5 py-1">
+            <span id="kpiLabel1" class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Clientes</span>
+            <span id="kpiTotalClients" class="text-xs font-bold text-gray-900">0</span>
+          </div>
+          <div class="flex items-center gap-1.5 bg-surface border border-gray-200 rounded-lg px-2.5 py-1">
+            <span id="kpiLabel2" class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Faturamento no Funil</span>
+            <span id="kpiTotalRevenue" class="text-xs font-bold text-brand-dark">R$ 0,00</span>
+          </div>
+          <div class="flex items-center gap-1.5 bg-surface border border-gray-200 rounded-lg px-2.5 py-1">
+            <span id="kpiLabel3" class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Convertidos</span>
+            <span id="kpiConverted" class="text-xs font-bold text-emerald-700">0</span>
+          </div>
+          <div class="flex items-center gap-1.5 bg-surface border border-gray-200 rounded-lg px-2.5 py-1">
+            <span id="kpiLabel4" class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Onboarding Concluído</span>
+            <span id="kpiOnboardingRate" class="text-xs font-bold text-blue-700">0%</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input id="filterSearch" type="text" placeholder="Buscar Nome ou CNPJ..."
+            class="text-xs px-3 py-1.5 w-44 sm:w-52 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition" />
+          <select id="filterManager"
+            class="text-xs px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition cursor-pointer max-w-[160px]">
+            <option value="">Todos os gerentes</option>
+          </select>
+        </div>
+      </div>
+    </header>
+
+    <!-- Board Kanban -->
+    <main class="flex-1 min-h-0 p-2.5 overflow-hidden">
+      <div id="kanbanBoard" class="kanban-grid"></div>
+    </main>
+  </div>
+
+  <!-- Modal Cadastro / Edição -->
+  <div id="clientModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 backdrop-blur-[1px] p-3">
+    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between bg-gray-50/70">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-5 rounded-full bg-brand"></span>
+          <h2 id="modalTitle" class="text-sm font-bold text-gray-900">Novo Cliente</h2>
+        </div>
+        <button id="btnCloseModal" type="button" class="text-gray-400 hover:text-gray-700 p-1 rounded-lg hover:bg-gray-200/60 transition cursor-pointer">✕</button>
+      </div>
+
+      <form id="clientForm" class="p-5 overflow-y-auto space-y-3.5 flex-1">
+        <input type="hidden" id="fieldId" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label for="fieldName" class="block text-[11px] font-semibold text-gray-700 mb-1">Nome do Cliente <span class="text-brand">*</span></label>
+            <input id="fieldName" type="text" required placeholder="Ex: Empresa Exemplo Ltda"
+              class="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition" />
+          </div>
+          <div>
+            <label for="fieldCnpj" class="block text-[11px] font-semibold text-gray-700 mb-1">CNPJ <span class="text-brand">*</span></label>
+            <input id="fieldCnpj" type="text" required maxlength="18" placeholder="00.000.000/0000-00"
+              class="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition font-mono" />
+          </div>
+          <div>
+            <label for="fieldRevenue" class="block text-[11px] font-semibold text-gray-700 mb-1">Faturamento (R$) <span class="text-brand">*</span></label>
+            <input id="fieldRevenue" type="text" required placeholder="R$ 0,00"
+              class="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition" />
+          </div>
+          <div>
+            <label for="fieldManager" class="block text-[11px] font-semibold text-gray-700 mb-1">Gerente <span class="text-brand">*</span></label>
+            <input id="fieldManager" type="text" required list="managersDatalist" placeholder="Ex: Gerente A"
+              class="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition" />
+            <datalist id="managersDatalist"></datalist>
+          </div>
+          <div>
+            <label for="fieldStage" class="block text-[11px] font-semibold text-gray-700 mb-1">Etapa do Pipeline <span class="text-brand">*</span></label>
+            <select id="fieldStage" required
+              class="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition cursor-pointer"></select>
+          </div>
+        </div>
+
+        <div id="productsSection">
+          <span class="block text-[11px] font-semibold text-gray-700 mb-1.5">Produtos e Status</span>
+          <div class="grid grid-cols-2 gap-2 bg-surface p-3 rounded-lg border border-gray-200">
+            <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer"><input type="checkbox" id="chk_getnet" class="w-3.5 h-3.5 accent-[#EC0000]" /> Getnet</label>
+            <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer"><input type="checkbox" id="chk_pix" class="w-3.5 h-3.5 accent-[#EC0000]" /> Pix QR Code</label>
+            <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer"><input type="checkbox" id="chk_cobranca" class="w-3.5 h-3.5 accent-[#EC0000]" /> Cobrança</label>
+            <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer"><input type="checkbox" id="chk_tef" class="w-3.5 h-3.5 accent-[#EC0000]" /> TEF</label>
+            <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer"><input type="checkbox" id="chk_conciliador" class="w-3.5 h-3.5 accent-[#EC0000]" /> Conciliador</label>
+            <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer"><input type="checkbox" id="chk_pagfor" class="w-3.5 h-3.5 accent-[#EC0000]" /> Pagfor</label>
+            <label class="flex items-center gap-2 text-xs text-gray-700 cursor-pointer"><input type="checkbox" id="chk_fopa" class="w-3.5 h-3.5 accent-[#EC0000]" /> FOPA</label>
+            <label class="flex items-center gap-2 text-xs font-semibold text-emerald-700 cursor-pointer"><input type="checkbox" id="chk_onboarding" class="w-3.5 h-3.5 accent-emerald-600" /> Onboarding Concluído</label>
+            <label class="flex items-center gap-2 text-xs font-semibold text-blue-700 cursor-pointer"><input type="checkbox" id="chk_ativou" class="w-3.5 h-3.5 accent-blue-600" /> Ativou</label>
+          </div>
+        </div>
+
+        <div>
+          <label for="fieldNotes" class="block text-[11px] font-semibold text-gray-700 mb-1">Observações</label>
+          <div class="relative">
+            <textarea id="fieldNotes" rows="3" maxlength="350" placeholder="Adicione observações relevantes sobre a negociação..."
+              class="w-full text-xs px-3 py-2 pb-6 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand transition resize-none"></textarea>
+            <span id="notesCounter" class="absolute bottom-2 right-2.5 text-[10px] font-medium text-gray-400">0/350</span>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
+          <button type="button" id="btnDeleteClient" class="hidden items-center gap-1 text-xs font-semibold text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded-lg transition cursor-pointer">
+            Excluir Cliente
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" id="btnCancelModal" class="text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 px-3.5 py-2 rounded-lg transition cursor-pointer">Cancelar</button>
+            <button type="submit" class="text-xs font-semibold text-white bg-brand hover:bg-brand-dark px-4 py-2 rounded-lg shadow-sm transition cursor-pointer">Salvar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Confirmação de Exclusão -->
+  <div id="confirmModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-xs p-5 text-center">
+      <h3 class="text-sm font-bold text-gray-900 mb-1">Excluir cliente?</h3>
+      <p class="text-xs text-gray-500 mb-4">Essa ação não poderá ser desfeita.</p>
+      <div class="flex items-center justify-center gap-2">
+        <button id="btnCancelDelete" class="text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 px-3.5 py-1.5 rounded-lg transition cursor-pointer">Cancelar</button>
+        <button id="btnConfirmDelete" class="text-xs font-semibold text-white bg-brand hover:bg-brand-dark px-3.5 py-1.5 rounded-lg transition cursor-pointer">Excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Supabase -->
+  <div id="supabaseModal" class="fixed inset-0 z-[65] hidden items-center justify-center bg-black/50 p-3">
+    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between bg-gray-50/70">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-5 rounded-full bg-emerald-600"></span>
+          <h2 class="text-sm font-bold text-gray-900">Conectar ao Supabase</h2>
+        </div>
+        <button id="btnCloseSupabaseModal" type="button" class="text-gray-400 hover:text-gray-700 p-1 rounded-lg hover:bg-gray-200/60 transition cursor-pointer">✕</button>
+      </div>
+      <form id="supabaseForm" class="p-5 space-y-3">
+        <p class="text-[11px] text-gray-500 leading-relaxed">
+          Cole a <strong>Project URL</strong> e a <strong>Anon Public Key</strong> do Supabase (em <em>Settings &gt; API</em>).
+        </p>
+        <div>
+          <label for="sbUrl" class="block text-[11px] font-semibold text-gray-700 mb-1">Supabase URL</label>
+          <input id="sbUrl" type="url" placeholder="https://seu-projeto.supabase.co"
+            class="w-full text-xs px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600 font-mono" />
+        </div>
+        <div>
+          <label for="sbKey" class="block text-[11px] font-semibold text-gray-700 mb-1">Anon Public Key</label>
+          <textarea id="sbKey" rows="3" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+            class="w-full text-[11px] px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-600 font-mono resize-none"></textarea>
+        </div>
+        <div class="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
+          <button type="button" id="btnDisconnectSupabase" class="text-xs font-semibold text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded-lg transition cursor-pointer">Usar apenas Local</button>
+          <div class="flex items-center gap-2">
+            <button type="button" id="btnSyncSupabase" class="text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-lg transition cursor-pointer">Enviar dados locais</button>
+            <button type="submit" class="text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 rounded-lg shadow-sm transition cursor-pointer">Conectar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-4 right-4 z-[70] hidden bg-gray-900 text-white text-xs font-medium px-3.5 py-2.5 rounded-lg shadow-lg items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastMessage">Salvo com sucesso!</span>
+  </div>
+
+  <script>
+    (function () {
+      const DEFAULT_SUPABASE_URL = '';
+      const DEFAULT_SUPABASE_ANON_KEY = '';
+      const SUPABASE_CONFIG_KEY = 'funil_supabase_config_v1';
+      const SUPABASE_TABLE = 'clientes_funil';
+
+      let supabaseClient = null;
+      let isSupabaseConnected = false;
+
+      const STORAGE_KEYS = {
+        conquista: 'funil_conquista_ssa_norte_v1',
+        retencao: 'funil_retencao_queda_v1'
+      };
+
+      const CONQUISTA_STAGES = [
+        { id: 'qualificando', title: 'Qualificando', desc: 'Marcar reunião / visitar', accent: 'border-t-slate-400', badgeBg: 'bg-slate-100 text-slate-700' },
+        { id: 'proposta', title: 'Proposta', desc: 'Cliente com proposta na mesa', accent: 'border-t-amber-500', badgeBg: 'bg-amber-100 text-amber-800' },
+        { id: 'convertido', title: 'Convertido', desc: 'Cliente', accent: 'border-t-emerald-500', badgeBg: 'bg-emerald-100 text-emerald-800' },
+        { id: 'caiu', title: 'Caiu', desc: 'Negociação não efetivada', accent: 'border-t-red-500', badgeBg: 'bg-red-100 text-red-800' },
+        { id: 'onboarding', title: 'Onboarding', desc: 'Em implantação', accent: 'border-t-blue-500', badgeBg: 'bg-blue-100 text-blue-800' },
+        { id: 'm1', title: 'M-1', desc: 'Acompanhamento M-1', accent: 'border-t-purple-500', badgeBg: 'bg-purple-100 text-purple-800' }
+      ];
+
+      const RETENCAO_STAGES = [
+        { id: '100', title: '100%', desc: 'Cliente ainda não utilizou nossa máquina', accent: 'border-t-red-700', badgeBg: 'bg-red-100 text-red-800' },
+        { id: '99_80', title: '99% | 80%', desc: 'Queda de faturamento entre 99% e 80% comparado com o mês anterior', accent: 'border-t-red-500', badgeBg: 'bg-rose-100 text-rose-800' },
+        { id: '79_50', title: '79% | 50%', desc: 'Queda de faturamento entre 79% e 50% comparado com o mês anterior', accent: 'border-t-amber-500', badgeBg: 'bg-amber-100 text-amber-800' },
+        { id: '49_30', title: '49% | 30%', desc: 'Queda de faturamento entre 49% e 30% comparado com o mês anterior', accent: 'border-t-yellow-500', badgeBg: 'bg-yellow-100 text-yellow-800' }
+      ];
+
+      const PRODUCTS = [
+        { key: 'getnet', label: 'Getnet', cls: 'bg-red-50 text-red-700 border-red-200' },
+        { key: 'pix', label: 'Pix QR', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
+        { key: 'cobranca', label: 'Cobrança', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+        { key: 'tef', label: 'TEF', cls: 'bg-orange-50 text-orange-700 border-orange-200' },
+        { key: 'conciliador', label: 'Conciliador', cls: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+        { key: 'pagfor', label: 'Pagfor', cls: 'bg-violet-50 text-violet-700 border-violet-200' },
+        { key: 'fopa', label: 'FOPA', cls: 'bg-pink-50 text-pink-700 border-pink-200' }
+      ];
+
+      const SEED_CONQUISTA = [{
+        id: 'seed-cliente-a',
+        name: 'Cliente A',
+        cnpj: '57.720.358/0001-06',
+        revenue: 500000,
+        manager: 'Gerente A',
+        stage: 'qualificando',
+        checks: { getnet: false, pix: false, cobranca: false, tef: false, conciliador: false, pagfor: false, fopa: false, onboarding: false, ativou: false },
+        notes: 'Cliente na agenda para marcar reunião inicial.'
+      }];
+
+      const SEED_RETENCAO = [{
+        id: 'seed-retencao-a',
+        name: 'Cliente A',
+        cnpj: '57.720.358/0001-06',
+        revenue: 500000,
+        manager: 'Gerente A',
+        stage: '100',
+        notes: ''
+      }];
+
+      let activeFunnel = 'conquista';
+      let dataStore = { conquista: [], retencao: [] };
+      let draggedId = null;
+      let pendingDeleteId = null;
+      let toastTimer = null;
+
+      // Utilitários
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, m => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+      }
+      function formatCurrency(val) {
+        return (Number(val) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+      }
+      function formatCurrencyCompact(val) {
+        const n = Number(val) || 0;
+        if (n >= 1000000) return 'R$ ' + (n / 1000000).toFixed(2).replace('.', ',') + 'M';
+        if (n >= 1000) return 'R$ ' + (n / 1000).toFixed(1).replace('.', ',') + 'k';
+        return formatCurrency(n);
+      }
+      function maskCnpj(v) {
+        const d = String(v || '').replace(/\D/g, '').slice(0, 14);
+        return d
+          .replace(/^(\d{2})(\d)/, '$1.$2')
+          .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+          .replace(/\.(\d{3})(\d)/, '.$1/$2')
+          .replace(/(\d{4})(\d)/, '$1-$2');
+      }
+      function maskCurrencyInput(v) {
+        const d = String(v || '').replace(/\D/g, '');
+        if (!d) return '';
+        return formatCurrency(parseInt(d, 10) / 100);
+      }
+      function parseCurrencyInput(v) {
+        const d = String(v || '').replace(/\D/g, '');
+        return d ? parseInt(d, 10) / 100 : 0;
+      }
+      function showToast(msg) {
+        toastMessageEl.textContent = msg;
+        toastEl.classList.remove('hidden');
+        toastEl.classList.add('flex');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add('hidden');
+          toastEl.classList.remove('flex');
+        }, 2600);
+      }
+      function downloadFile(filename, content, type) {
+        const blob = new Blob([content], { type });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      // Persistência Local
+      function loadData() {
+        try {
+          const cRaw = localStorage.getItem(STORAGE_KEYS.conquista);
+          dataStore.conquista = cRaw ? JSON.parse(cRaw) : JSON.parse(JSON.stringify(SEED_CONQUISTA));
+        } catch {
+          dataStore.conquista = JSON.parse(JSON.stringify(SEED_CONQUISTA));
+        }
+        try {
+          const rRaw = localStorage.getItem(STORAGE_KEYS.retencao);
+          dataStore.retencao = rRaw ? JSON.parse(rRaw) : JSON.parse(JSON.stringify(SEED_RETENCAO));
+        } catch {
+          dataStore.retencao = JSON.parse(JSON.stringify(SEED_RETENCAO));
+        }
+      }
+      function saveFunnelData(key = activeFunnel) {
+        try {
+          localStorage.setItem(STORAGE_KEYS[key], JSON.stringify(dataStore[key]));
+        } catch (err) {
+          console.error('Erro ao salvar no localStorage:', err);
+        }
+      }
+
+      const getCurrentStages = () => (activeFunnel === 'conquista' ? CONQUISTA_STAGES : RETENCAO_STAGES);
+      const getCurrentCards = () => dataStore[activeFunnel];
+      const setCurrentCards = next => { dataStore[activeFunnel] = next; };
+
+      // DOM refs
+      const mainTitleEl = document.getElementById('mainTitle');
+      const tabConquistaEl = document.getElementById('tabConquista');
+      const tabRetencaoEl = document.getElementById('tabRetencao');
+      const productsSectionEl = document.getElementById('productsSection');
+      const boardEl = document.getElementById('kanbanBoard');
+      const filterSearchEl = document.getElementById('filterSearch');
+      const filterManagerEl = document.getElementById('filterManager');
+      const managersDatalistEl = document.getElementById('managersDatalist');
+      const kpiLabel1El = document.getElementById('kpiLabel1');
+      const kpiLabel2El = document.getElementById('kpiLabel2');
+      const kpiLabel3El = document.getElementById('kpiLabel3');
+      const kpiLabel4El = document.getElementById('kpiLabel4');
+      const kpiTotalClientsEl = document.getElementById('kpiTotalClients');
+      const kpiTotalRevenueEl = document.getElementById('kpiTotalRevenue');
+      const kpiConvertedEl = document.getElementById('kpiConverted');
+      const kpiOnboardingRateEl = document.getElementById('kpiOnboardingRate');
+      const modalEl = document.getElementById('clientModal');
+      const confirmModalEl = document.getElementById('confirmModal');
+      const formEl = document.getElementById('clientForm');
+      const modalTitleEl = document.getElementById('modalTitle');
+      const fieldIdEl = document.getElementById('fieldId');
+      const fieldNameEl = document.getElementById('fieldName');
+      const fieldCnpjEl = document.getElementById('fieldCnpj');
+      const fieldRevenueEl = document.getElementById('fieldRevenue');
+      const fieldManagerEl = document.getElementById('fieldManager');
+      const fieldStageEl = document.getElementById('fieldStage');
+      const fieldNotesEl = document.getElementById('fieldNotes');
+      const notesCounterEl = document.getElementById('notesCounter');
+      const btnDeleteClientEl = document.getElementById('btnDeleteClient');
+      const toastEl = document.getElementById('toast');
+      const toastMessageEl = document.getElementById('toastMessage');
+      const dbStatusDotEl = document.getElementById('dbStatusDot');
+      const dbStatusTextEl = document.getElementById('dbStatusText');
+      const supabaseModalEl = document.getElementById('supabaseModal');
+      const supabaseFormEl = document.getElementById('supabaseForm');
+      const sbUrlEl = document.getElementById('sbUrl');
+      const sbKeyEl = document.getElementById('sbKey');
+
+      // Supabase helpers
+      function updateDbStatusUI(connected, label) {
+        isSupabaseConnected = connected;
+        dbStatusDotEl.className = connected ? 'w-2 h-2 rounded-full bg-emerald-500' : 'w-2 h-2 rounded-full bg-gray-400';
+        dbStatusTextEl.textContent = label || (connected ? 'Supabase' : 'Local');
+      }
+      function getSavedSupabaseConfig() {
+        try {
+          const raw = localStorage.getItem(SUPABASE_CONFIG_KEY);
+          if (raw) {
+            const p = JSON.parse(raw);
+            if (p.url && p.key) return p;
+          }
+        } catch {}
+        if (DEFAULT_SUPABASE_URL && DEFAULT_SUPABASE_ANON_KEY) {
+          return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_ANON_KEY };
+        }
+        return null;
+      }
+      function initSupabaseClient(cfg) {
+        if (!cfg || !cfg.url || !cfg.key || !window.supabase) {
+          supabaseClient = null;
+          updateDbStatusUI(false, 'Local');
+          return false;
+        }
+        try {
+          supabaseClient = window.supabase.createClient(cfg.url.trim(), cfg.key.trim());
+          return true;
+        } catch {
+          supabaseClient = null;
+          updateDbStatusUI(false, 'Erro DB');
+          return false;
+        }
+      }
+      function cardToRow(card, funnelKey) {
+        return {
+          id: card.id,
+          funnel: funnelKey,
+          name: card.name,
+          cnpj: maskCnpj(card.cnpj),
+          revenue: Number(card.revenue) || 0,
+          manager: card.manager,
+          stage: card.stage,
+          checks: card.checks || { getnet: false, pix: false, cobranca: false, tef: false, conciliador: false, pagfor: false, fopa: false, onboarding: false, ativou: false },
+          notes: (card.notes || '').slice(0, 350)
+        };
+      }
+      function rowToCard(row) {
+        return {
+          id: row.id, name: row.name, cnpj: row.cnpj, revenue: Number(row.revenue) || 0,
+          manager: row.manager, stage: row.stage, checks: row.checks || {}, notes: row.notes || ''
+        };
+      }
+      async function fetchFromSupabase() {
+        if (!supabaseClient) return false;
+        try {
+          const { data, error } = await supabaseClient.from(SUPABASE_TABLE).select('*').order('created_at', { ascending: true });
+          if (error) throw error;
+          dataStore.conquista = (data || []).filter(r => r.funnel === 'conquista').map(rowToCard);
+          dataStore.retencao = (data || []).filter(r => r.funnel === 'retencao').map(rowToCard);
+          saveFunnelData('conquista');
+          saveFunnelData('retencao');
+          updateDbStatusUI(true, 'Supabase');
+          return true;
+        } catch {
+          updateDbStatusUI(false, 'Local (offline)');
+          return false;
+        }
+      }
+      async function upsertCardInSupabase(card, funnelKey = activeFunnel) {
+        if (!supabaseClient || !isSupabaseConnected) return;
+        try {
+          const { error } = await supabaseClient.from(SUPABASE_TABLE).upsert(cardToRow(card, funnelKey), { onConflict: 'id' });
+          if (error) throw error;
+        } catch {
+          showToast('Salvo localmente (falha ao sincronizar)');
+        }
+      }
+      async function deleteCardInSupabase(id) {
+        if (!supabaseClient || !isSupabaseConnected) return;
+        try {
+          const { error } = await supabaseClient.from(SUPABASE_TABLE).delete().eq('id', id);
+          if (error) throw error;
+        } catch {
+          showToast('Excluído localmente (falha ao sincronizar)');
+        }
+      }
+
+      // UI
+      function switchFunnel(funnelKey) {
+        if (activeFunnel === funnelKey) return;
+        activeFunnel = funnelKey;
+        const isConquista = activeFunnel === 'conquista';
+        const titleText = isConquista ? 'Funil de Conquista Salvador Norte' : 'Funil de Retenção — Queda de Faturamento';
+        mainTitleEl.textContent = titleText;
+        document.title = titleText;
+        tabConquistaEl.setAttribute('aria-selected', String(isConquista));
+        tabRetencaoEl.setAttribute('aria-selected', String(!isConquista));
+        if (isConquista) {
+          tabConquistaEl.className = 'px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer bg-white text-brand shadow-sm';
+          tabRetencaoEl.className = 'px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer text-gray-600 hover:text-gray-900';
+          boardEl.classList.remove('kanban-grid-4');
+        } else {
+          tabRetencaoEl.className = 'px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer bg-white text-brand shadow-sm';
+          tabConquistaEl.className = 'px-3 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer text-gray-600 hover:text-gray-900';
+          boardEl.classList.add('kanban-grid-4');
+        }
+        filterManagerEl.value = '';
+        renderStageOptions();
+        renderBoard();
+      }
+      function renderStageOptions() {
+        fieldStageEl.innerHTML = getCurrentStages().map(s => `<option value="${s.id}">${escapeHtml(s.title)}</option>`).join('');
+      }
+      function updateManagersList() {
+        const currentFilter = filterManagerEl.value;
+        const managers = [...new Set(getCurrentCards().map(c => (c.manager || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+        filterManagerEl.innerHTML = '<option value="">Todos os gerentes</option>';
+        managersDatalistEl.innerHTML = '';
+        managers.forEach(m => {
+          const opt = document.createElement('option'); opt.value = m; opt.textContent = m; filterManagerEl.appendChild(opt);
+          const dOpt = document.createElement('option'); dOpt.value = m; managersDatalistEl.appendChild(dOpt);
+        });
+        if (managers.includes(currentFilter)) filterManagerEl.value = currentFilter;
+      }
+      function getFilteredCards() {
+        const q = filterSearchEl.value.trim().toLowerCase();
+        const qDigits = q.replace(/\D/g, '');
+        const mgr = filterManagerEl.value;
+        return getCurrentCards().filter(card => {
+          if (mgr && card.manager !== mgr) return false;
+          if (!q) return true;
+          return (card.name || '').toLowerCase().includes(q) ||
+            (card.cnpj || '').toLowerCase().includes(q) ||
+            (qDigits && (card.cnpj || '').replace(/\D/g, '').includes(qDigits));
+        });
+      }
+      function updateKPIs(visibleCards) {
+        const total = visibleCards.length;
+        const totalRevenue = visibleCards.reduce((sum, c) => sum + (Number(c.revenue) || 0), 0);
+        if (activeFunnel === 'conquista') {
+          const converted = visibleCards.filter(c => c.stage === 'convertido').length;
+          const onboardingDone = visibleCards.filter(c => c.checks && c.checks.onboarding).length;
+          kpiLabel1El.textContent = 'Clientes';
+          kpiLabel2El.textContent = 'Faturamento no Funil';
+          kpiLabel3El.textContent = 'Convertidos';
+          kpiLabel4El.textContent = 'Onboarding Concluído';
+          kpiTotalClientsEl.textContent = total;
+          kpiTotalRevenueEl.textContent = formatCurrency(totalRevenue);
+          kpiConvertedEl.textContent = converted;
+          kpiConvertedEl.className = 'text-xs font-bold text-emerald-700';
+          kpiOnboardingRateEl.textContent = `${total > 0 ? Math.round((onboardingDone / total) * 100) : 0}%`;
+          kpiOnboardingRateEl.className = 'text-xs font-bold text-blue-700';
+        } else {
+          kpiLabel1El.textContent = 'Clientes em Desvio';
+          kpiLabel2El.textContent = 'Volume em Risco';
+          kpiLabel3El.textContent = '100% Sem Uso';
+          kpiLabel4El.textContent = 'Queda 99% | 80%';
+          kpiTotalClientsEl.textContent = total;
+          kpiTotalRevenueEl.textContent = formatCurrency(totalRevenue);
+          kpiConvertedEl.textContent = visibleCards.filter(c => c.stage === '100').length;
+          kpiConvertedEl.className = 'text-xs font-bold text-red-700';
+          kpiOnboardingRateEl.textContent = visibleCards.filter(c => c.stage === '99_80').length;
+          kpiOnboardingRateEl.className = 'text-xs font-bold text-amber-700';
+        }
+      }
+      function renderBoard() {
+        updateManagersList();
+        const visibleCards = getFilteredCards();
+        updateKPIs(visibleCards);
+        boardEl.innerHTML = '';
+        getCurrentStages().forEach(stage => {
+          const stageCards = visibleCards.filter(c => c.stage === stage.id);
+          const stageRevenue = stageCards.reduce((sum, c) => sum + (Number(c.revenue) || 0), 0);
+          const col = document.createElement('section');
+          col.className = `flex flex-col min-h-0 bg-white rounded-xl border border-gray-200 border-t-[3px] ${stage.accent} shadow-sm overflow-hidden`;
+          col.innerHTML = `
+            <div class="px-2.5 py-2 border-b border-gray-100 shrink-0 bg-white">
+              <div class="flex items-start justify-between gap-1">
+                <div class="flex items-start gap-1 min-w-0 tooltip-trigger">
+                  <h2 class="text-[11px] font-bold text-gray-800 leading-tight break-words">${escapeHtml(stage.title)}</h2>
+                  <div class="tooltip-box absolute left-0 top-full mt-1 w-48 bg-gray-900 text-white text-[10px] leading-snug p-2 rounded-lg shadow-lg">${escapeHtml(stage.desc)}</div>
+                </div>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${stage.badgeBg} shrink-0">${stageCards.length}</span>
+              </div>
+              <p class="text-[10px] text-gray-400 leading-tight mt-0.5 truncate" title="${escapeHtml(stage.desc)}">${escapeHtml(stage.desc)}</p>
+              <div class="mt-1 pt-1 border-t border-gray-50 flex items-center justify-between text-[10px]">
+                <span class="text-gray-400 font-medium">Soma</span>
+                <span class="font-bold text-gray-700 truncate">${formatCurrencyCompact(stageRevenue)}</span>
+              </div>
+            </div>
+            <div class="kanban-col-body flex-1 min-h-[120px] overflow-y-auto p-1.5 space-y-1.5 bg-surface/60" data-stage="${stage.id}"></div>
+          `;
+          const bodyEl = col.querySelector('.kanban-col-body');
+          bodyEl.addEventListener('dragover', e => { e.preventDefault(); bodyEl.classList.add('drag-over'); });
+          bodyEl.addEventListener('dragleave', e => { if (!bodyEl.contains(e.relatedTarget)) bodyEl.classList.remove('drag-over'); });
+          bodyEl.addEventListener('drop', e => {
+            e.preventDefault();
+            bodyEl.classList.remove('drag-over');
+            const id = e.dataTransfer.getData('text/plain') || draggedId;
+            if (!id) return;
+            const target = getCurrentCards().find(c => c.id === id);
+            if (target && target.stage !== stage.id) {
+              target.stage = stage.id;
+              saveFunnelData();
+              upsertCardInSupabase(target, activeFunnel);
+              renderBoard();
+              showToast(`"${target.name}" movido para ${stage.title}`);
+            }
+          });
+          if (stageCards.length === 0) {
+            bodyEl.innerHTML = `<div class="h-full min-h-[70px] flex items-center justify-center text-center px-2"><span class="text-[10px] text-gray-400 italic">Solte um card aqui</span></div>`;
+          } else {
+            stageCards.forEach(card => bodyEl.appendChild(createCardElement(card)));
+          }
+          boardEl.appendChild(col);
+        });
+      }
+      function createCardElement(card) {
+        const el = document.createElement('article');
+        const isConquista = activeFunnel === 'conquista';
+        const isOnboardDone = isConquista && card.checks && card.checks.onboarding;
+        el.className = `kanban-card bg-white rounded-lg border ${isOnboardDone ? 'border-emerald-300 ring-1 ring-emerald-200/70' : 'border-gray-200 hover:border-brand/50'} p-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:shadow-md`;
+        el.draggable = true;
+        const activeBadges = isConquista
+          ? PRODUCTS.filter(p => card.checks && card.checks[p.key]).map(p => `<span class="text-[9px] font-semibold px-1.5 py-0.5 rounded border ${p.cls}">${p.label}</span>`)
+          : [];
+        if (isOnboardDone) activeBadges.push(`<span class="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-emerald-100 text-emerald-800 border-emerald-300">✓ Onboarding</span>`);
+        if (isConquista && card.checks && card.checks.ativou) activeBadges.push(`<span class="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-blue-100 text-blue-800 border-blue-300">✓ Ativou</span>`);
+        const hasNotes = (card.notes || '').trim().length > 0;
+        const notesIndicator = hasNotes ? `<span class="text-[10px] text-amber-600 bg-amber-50 border border-amber-200 rounded px-1" title="${escapeHtml(card.notes)}">📝</span>` : '';
+        el.innerHTML = `
+          <div class="flex items-start justify-between gap-1">
+            <h3 class="text-[11px] font-bold text-gray-900 leading-snug break-words">${escapeHtml(card.name)}</h3>
+            ${notesIndicator}
+          </div>
+          <p class="text-[10px] font-mono text-gray-500 mt-0.5 truncate">${escapeHtml(maskCnpj(card.cnpj))}</p>
+          <div class="mt-1.5"><span class="text-[11px] font-bold text-brand-dark">${formatCurrency(card.revenue)}</span></div>
+          <div class="mt-1 text-[10px] text-gray-600 truncate font-medium">${escapeHtml(card.manager)}</div>
+          ${activeBadges.length > 0 ? `<div class="mt-1.5 pt-1.5 border-t border-gray-100 flex flex-wrap gap-1">${activeBadges.join('')}</div>` : ''}
+        `;
+        el.addEventListener('dragstart', e => {
+          draggedId = card.id;
+          el.classList.add('dragging');
+          e.dataTransfer.setData('text/plain', card.id);
+        });
+        el.addEventListener('dragend', () => {
+          el.classList.remove('dragging');
+          draggedId = null;
+          document.querySelectorAll('.kanban-col-body.drag-over').forEach(b => b.classList.remove('drag-over'));
+        });
+        el.addEventListener('click', () => openModal(card));
+        return el;
+      }
+      function openModal(card = null) {
+        const isConquista = activeFunnel === 'conquista';
+        const stages = getCurrentStages();
+        renderStageOptions();
+        productsSectionEl.classList.toggle('hidden', !isConquista);
+        if (card) {
+          modalTitleEl.textContent = isConquista ? 'Editar Cliente' : 'Editar Cliente (Desvio)';
+          fieldIdEl.value = card.id;
+          fieldNameEl.value = card.name || '';
+          fieldCnpjEl.value = maskCnpj(card.cnpj || '');
+          fieldRevenueEl.value = card.revenue ? formatCurrency(card.revenue) : '';
+          fieldManagerEl.value = card.manager || '';
+          fieldStageEl.value = card.stage || stages[0].id;
+          fieldNotesEl.value = card.notes || '';
+          if (isConquista) {
+            ['getnet','pix','cobranca','tef','conciliador','pagfor','fopa','onboarding','ativou'].forEach(k => {
+              document.getElementById('chk_' + k).checked = !!(card.checks && card.checks[k]);
+            });
+          }
+          btnDeleteClientEl.classList.remove('hidden');
+          btnDeleteClientEl.classList.add('inline-flex');
+        } else {
+          modalTitleEl.textContent = isConquista ? 'Novo Cliente' : 'Novo Cliente (Desvio)';
+          formEl.reset();
+          fieldIdEl.value = '';
+          fieldStageEl.value = stages[0].id;
+          btnDeleteClientEl.classList.add('hidden');
+          btnDeleteClientEl.classList.remove('inline-flex');
+        }
+        updateNotesCounter();
+        modalEl.classList.remove('hidden');
+        modalEl.classList.add('flex');
+      }
+      function closeModal() {
+        modalEl.classList.add('hidden');
+        modalEl.classList.remove('flex');
+      }
+      function updateNotesCounter() {
+        const len = fieldNotesEl.value.length;
+        notesCounterEl.textContent = `${len}/350`;
+      }
+
+      formEl.addEventListener('submit', e => {
+        e.preventDefault();
+        const isConquista = activeFunnel === 'conquista';
+        const id = fieldIdEl.value;
+        const payload = {
+          id: id || 'cli-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          name: fieldNameEl.value.trim(),
+          cnpj: maskCnpj(fieldCnpjEl.value),
+          revenue: parseCurrencyInput(fieldRevenueEl.value),
+          manager: fieldManagerEl.value.trim(),
+          stage: fieldStageEl.value,
+          notes: fieldNotesEl.value.trim().slice(0, 350)
+        };
+        if (isConquista) {
+          payload.checks = {
+            getnet: document.getElementById('chk_getnet').checked,
+            pix: document.getElementById('chk_pix').checked,
+            cobranca: document.getElementById('chk_cobranca').checked,
+            tef: document.getElementById('chk_tef').checked,
+            conciliador: document.getElementById('chk_conciliador').checked,
+            pagfor: document.getElementById('chk_pagfor').checked,
+            fopa: document.getElementById('chk_fopa').checked,
+            onboarding: document.getElementById('chk_onboarding').checked,
+            ativou: document.getElementById('chk_ativou').checked
+          };
+        }
+        const cards = getCurrentCards();
+        if (id) {
+          const idx = cards.findIndex(c => c.id === id);
+          if (idx !== -1) cards[idx] = payload;
+          showToast('Cliente atualizado com sucesso');
+        } else {
+          cards.push(payload);
+          showToast('Novo cliente adicionado ao funil');
+        }
+        saveFunnelData();
+        upsertCardInSupabase(payload, activeFunnel);
+        renderBoard();
+        closeModal();
+      });
+
+      btnDeleteClientEl.addEventListener('click', () => {
+        pendingDeleteId = fieldIdEl.value;
+        if (!pendingDeleteId) return;
+        confirmModalEl.classList.remove('hidden');
+        confirmModalEl.classList.add('flex');
+      });
+      document.getElementById('btnCancelDelete').addEventListener('click', () => {
+        pendingDeleteId = null;
+        confirmModalEl.classList.add('hidden');
+        confirmModalEl.classList.remove('flex');
+      });
+      document.getElementById('btnConfirmDelete').addEventListener('click', () => {
+        if (pendingDeleteId) {
+          setCurrentCards(getCurrentCards().filter(c => c.id !== pendingDeleteId));
+          saveFunnelData();
+          deleteCardInSupabase(pendingDeleteId);
+          renderBoard();
+          closeModal();
+          showToast('Cliente excluído');
+        }
+        pendingDeleteId = null;
+        confirmModalEl.classList.add('hidden');
+        confirmModalEl.classList.remove('flex');
+      });
+
+      fieldCnpjEl.addEventListener('input', () => { fieldCnpjEl.value = maskCnpj(fieldCnpjEl.value); });
+      fieldRevenueEl.addEventListener('input', () => { fieldRevenueEl.value = maskCurrencyInput(fieldRevenueEl.value); });
+      fieldNotesEl.addEventListener('input', updateNotesCounter);
+
+      // Exportação CSV / JSON
+      document.getElementById('btnExportCSV').addEventListener('click', () => {
+        const isConquista = activeFunnel === 'conquista';
+        const stagesMap = Object.fromEntries(getCurrentStages().map(s => [s.id, s.title]));
+        const headers = isConquista
+          ? ['Nome','CNPJ','Faturamento','Gerente','Etapa','Getnet','Pix QR Code','Cobrança','TEF','Conciliador','Pagfor','FOPA','Onboarding Concluído','Ativou','Observações']
+          : ['Nome','CNPJ','Faturamento','Gerente','Etapa','Observações'];
+        const rows = getCurrentCards().map(c => {
+          const base = [c.name, maskCnpj(c.cnpj), String(c.revenue || 0).replace('.', ','), c.manager, stagesMap[c.stage] || c.stage];
+          if (isConquista) {
+            const ch = c.checks || {};
+            ['getnet','pix','cobranca','tef','conciliador','pagfor','fopa','onboarding','ativou'].forEach(k => base.push(ch[k] ? 'Sim' : 'Não'));
+          }
+          base.push((c.notes || '').replace(/\r?\n/g, ' '));
+          return base.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';');
+        });
+        const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+        downloadFile(isConquista ? 'funil-conquista-ssa-norte.csv' : 'funil-retencao-queda-faturamento.csv', csv, 'text/csv;charset=utf-8;');
+        showToast('CSV exportado!');
+      });
+
+      document.getElementById('btnExportJSON').addEventListener('click', () => {
+        const isConquista = activeFunnel === 'conquista';
+        downloadFile(isConquista ? 'funil-conquista-ssa-norte.json' : 'funil-retencao-queda-faturamento.json', JSON.stringify(getCurrentCards(), null, 2), 'application/json');
+        showToast('JSON exportado!');
+      });
+
+      // Supabase modal events
+      function closeSupabaseModal() {
+        supabaseModalEl.classList.add('hidden');
+        supabaseModalEl.classList.remove('flex');
+      }
+      document.getElementById('btnSupabaseConfig').addEventListener('click', () => {
+        const cfg = getSavedSupabaseConfig();
+        sbUrlEl.value = cfg ? cfg.url : '';
+        sbKeyEl.value = cfg ? cfg.key : '';
+        supabaseModalEl.classList.remove('hidden');
+        supabaseModalEl.classList.add('flex');
+      });
+      document.getElementById('btnCloseSupabaseModal').addEventListener('click', closeSupabaseModal);
+      supabaseFormEl.addEventListener('submit', async e => {
+        e.preventDefault();
+        const url = sbUrlEl.value.trim(), key = sbKeyEl.value.trim();
+        if (!url || !key) return showToast('Informe a URL e a Anon Key');
+        if (initSupabaseClient({ url, key }) && await fetchFromSupabase()) {
+          localStorage.setItem(SUPABASE_CONFIG_KEY, JSON.stringify({ url, key }));
+          renderBoard();
+          closeSupabaseModal();
+          showToast('Conectado ao Supabase!');
+        } else {
+          showToast('Falha ao conectar. Verifique URL, Key e tabela.');
+        }
+      });
+      document.getElementById('btnDisconnectSupabase').addEventListener('click', () => {
+        localStorage.removeItem(SUPABASE_CONFIG_KEY);
+        supabaseClient = null;
+        updateDbStatusUI(false, 'Local');
+        closeSupabaseModal();
+        showToast('Modo local ativado');
+      });
+      document.getElementById('btnSyncSupabase').addEventListener('click', async () => {
+        if (!supabaseClient) return showToast('Conecte ao Supabase primeiro');
+        const rows = [
+          ...dataStore.conquista.map(c => cardToRow(c, 'conquista')),
+          ...dataStore.retencao.map(c => cardToRow(c, 'retencao'))
+        ];
+        try {
+          const { error } = await supabaseClient.from(SUPABASE_TABLE).upsert(rows, { onConflict: 'id' });
+          if (error) throw error;
+          await fetchFromSupabase();
+          renderBoard();
+          showToast(`${rows.length} cliente(s) sincronizado(s)!`);
+        } catch {
+          showToast('Erro ao enviar dados para o Supabase');
+        }
+      });
+
+      tabConquistaEl.addEventListener('click', () => switchFunnel('conquista'));
+      tabRetencaoEl.addEventListener('click', () => switchFunnel('retencao'));
+      document.getElementById('btnNewClient').addEventListener('click', () => openModal(null));
+      document.getElementById('btnCloseModal').addEventListener('click', closeModal);
+      document.getElementById('btnCancelModal').addEventListener('click', closeModal);
+      modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
+      filterSearchEl.addEventListener('input', renderBoard);
+      filterManagerEl.addEventListener('change', renderBoard);
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          if (!supabaseModalEl.classList.contains('hidden')) closeSupabaseModal();
+          else if (!confirmModalEl.classList.contains('hidden')) { confirmModalEl.classList.add('hidden'); confirmModalEl.classList.remove('flex'); }
+          else if (!modalEl.classList.contains('hidden')) closeModal();
+        }
+      });
+
+      // Inicialização
+      loadData();
+      renderStageOptions();
+      renderBoard();
+      const savedSbConfig = getSavedSupabaseConfig();
+      if (savedSbConfig && initSupabaseClient(savedSbConfig)) {
+        fetchFromSupabase().then(ok => { if (ok) renderBoard(); });
+      }
+    })();
+  </script>
+</body>
+</html>
